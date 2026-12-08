@@ -1,0 +1,530 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>wiretrim — context xray & token diet proxy</title>
+<style>
+  :root {
+    --bg: #0b0d12;
+    --panel: #12161f;
+    --panel2: #171c27;
+    --border: #232a38;
+    --text: #e5e9f0;
+    --muted: #8b95a7;
+    --green: #3dd68c;
+    --blue: #58a6ff;
+    --purple: #b392f0;
+    --amber: #f2b749;
+    --red: #f87171;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Roboto, sans-serif;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--sans);
+    font-size: 13px;
+    line-height: 1.45;
+  }
+  .wrap { max-width: 1280px; margin: 0 auto; padding: 18px 20px 40px; }
+  header {
+    display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+    gap: 12px; padding-bottom: 16px; border-bottom: 1px solid var(--border);
+  }
+  .brand { display: flex; align-items: center; gap: 10px; }
+  .logo {
+    width: 28px; height: 28px; border-radius: 7px;
+    background: linear-gradient(135deg, #1b3b2d, #16243a);
+    border: 1px solid #2d5c45;
+    display: grid; place-items: center;
+    font-family: var(--mono); font-weight: 700; color: var(--green);
+  }
+  h1 { margin: 0; font-size: 16px; font-weight: 600; letter-spacing: -0.01em; }
+  .sub { color: var(--muted); font-size: 12px; font-family: var(--mono); }
+  .live-dot {
+    display: inline-block; width: 7px; height: 7px; border-radius: 50%;
+    background: var(--green); margin-right: 6px; box-shadow: 0 0 8px var(--green);
+  }
+  .controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+  .seg {
+    display: inline-flex; background: var(--panel); border: 1px solid var(--border);
+    border-radius: 8px; padding: 2px;
+  }
+  .seg button, .btn {
+    border: 0; background: transparent; color: var(--muted);
+    padding: 5px 10px; border-radius: 6px; font-size: 12px; font-weight: 500;
+    cursor: pointer; transition: background .12s, color .12s;
+  }
+  .seg button.active { background: var(--panel2); color: var(--text); box-shadow: inset 0 0 0 1px var(--border); }
+  .btn {
+    background: var(--panel); border: 1px solid var(--border); color: var(--text);
+  }
+  .btn:hover, .seg button:hover { color: var(--text); }
+  .btn.on { border-color: #2d5c45; color: var(--green); }
+  .btn.warn { border-color: #5c2d2d; color: var(--red); }
+
+  .kpis {
+    display: grid; grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 12px; margin-top: 16px;
+  }
+  @media (max-width: 820px) { .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+  .card {
+    background: var(--panel); border: 1px solid var(--border);
+    border-radius: 10px; padding: 14px 16px;
+  }
+  .card .k { color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: 0.05em; }
+  .card .v {
+    margin-top: 6px; font-size: 24px; font-weight: 700;
+    font-family: var(--mono); font-variant-numeric: tabular-nums;
+  }
+  .card .s { margin-top: 4px; color: var(--muted); font-size: 11px; font-family: var(--mono); }
+  .green { color: var(--green); }
+  .red { color: var(--red); }
+  .amber { color: var(--amber); }
+
+  .xray-grid {
+    display: grid; grid-template-columns: 1.4fr 1fr; gap: 12px; margin-top: 12px;
+  }
+  @media (max-width: 900px) { .xray-grid { grid-template-columns: 1fr; } }
+  .section-title {
+    display: flex; justify-content: space-between; align-items: center;
+    font-size: 12px; font-weight: 600; color: var(--text); margin-bottom: 10px;
+  }
+  .bar {
+    height: 12px; border-radius: 6px; overflow: hidden; background: var(--panel2);
+    display: flex; border: 1px solid var(--border);
+  }
+  .bar > div { height: 100%; transition: width .2s ease; }
+  .legend {
+    display: flex; flex-wrap: wrap; gap: 14px; margin-top: 10px;
+    font-size: 11px; font-family: var(--mono); color: var(--muted);
+  }
+  .dot { display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 5px; }
+  .reducers-list { display: flex; flex-direction: column; gap: 6px; }
+  .red-row {
+    display: flex; align-items: center; justify-content: space-between;
+    font-family: var(--mono); font-size: 11px;
+  }
+  .pill {
+    display: inline-block; padding: 2px 6px; border-radius: 5px;
+    font-family: var(--mono); font-size: 11px;
+    background: var(--panel2); border: 1px solid var(--border); color: var(--muted);
+  }
+  .pill.sec { border-color: #6b2929; color: var(--red); background: #261416; }
+  .pill.ok { border-color: #26503c; color: var(--green); background: #10241b; }
+
+  .main-grid {
+    display: grid; grid-template-columns: 1.15fr 1fr; gap: 12px; margin-top: 12px;
+  }
+  @media (max-width: 1020px) { .main-grid { grid-template-columns: 1fr; } }
+  .table-wrap { overflow-x: auto; max-height: 520px; }
+  table { width: 100%; border-collapse: collapse; font-family: var(--mono); font-size: 11.5px; }
+  th {
+    text-align: left; color: var(--muted); font-weight: 500; padding: 8px 10px;
+    border-bottom: 1px solid var(--border); position: sticky; top: 0; background: var(--panel);
+  }
+  td {
+    padding: 8px 10px; border-bottom: 1px solid #1b202b;
+    font-variant-numeric: tabular-nums; white-space: nowrap;
+  }
+  tbody tr { cursor: pointer; }
+  tbody tr:hover { background: var(--panel2); }
+  tbody tr.selected { background: #192233; }
+  .empty { padding: 36px 16px; text-align: center; color: var(--muted); }
+
+  .diff-card {
+    background: var(--panel2); border: 1px solid var(--border);
+    border-radius: 8px; padding: 10px; margin-top: 10px;
+  }
+  .diff-head {
+    display: flex; justify-content: space-between; align-items: center;
+    font-family: var(--mono); font-size: 11px; margin-bottom: 8px;
+  }
+  .diff-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  @media (max-width: 720px) { .diff-cols { grid-template-columns: 1fr; } }
+  pre {
+    margin: 0; padding: 8px; background: var(--bg); border: 1px solid var(--border);
+    border-radius: 6px; font-family: var(--mono); font-size: 11px;
+    color: #c8d0df; overflow-x: auto; max-height: 180px; white-space: pre-wrap; word-break: break-word;
+  }
+  .toast {
+    position: fixed; bottom: 16px; right: 16px; background: var(--panel2);
+    border: 1px solid var(--green); color: var(--green); padding: 8px 12px;
+    border-radius: 8px; font-family: var(--mono); font-size: 12px; display: none;
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="brand">
+      <div class="logo">wt</div>
+      <div>
+        <h1>wiretrim <span class="sub" id="statusLine"><span class="live-dot"></span>connecting...</span></h1>
+        <div class="sub">prefix-cache-safe context diet + secret firewall</div>
+      </div>
+    </div>
+    <div class="controls">
+      <div class="seg" id="modeSeg">
+        <button data-mode="safe">Safe</button>
+        <button data-mode="aggressive">Aggressive</button>
+        <button data-mode="observe">Observe</button>
+        <button data-mode="off">Off</button>
+      </div>
+      <button class="btn" id="redactBtn">Secrets: ON</button>
+      <button class="btn" id="copyEnvBtn">Copy env</button>
+      <button class="btn" id="resetBtn">Reset</button>
+    </div>
+  </header>
+
+  <section class="kpis">
+    <div class="card">
+      <div class="k">Tokens Saved</div>
+      <div class="v green" id="kSavedTok">0</div>
+      <div class="s" id="kSavedSub">0% of 0 input tokens</div>
+    </div>
+    <div class="card">
+      <div class="k">Est. Saved / Spent</div>
+      <div class="v green" id="kSavedUSD">$0.000</div>
+      <div class="s" id="kSpentUSD">spent $0.000 upstream</div>
+    </div>
+    <div class="card">
+      <div class="k">Prefix Cache Hits</div>
+      <div class="v" id="kCacheTok">0</div>
+      <div class="s" id="kReqCount">0 requests proxied</div>
+    </div>
+    <div class="card">
+      <div class="k">Secrets Blocked</div>
+      <div class="v" id="kSecrets">0</div>
+      <div class="s" id="kSecretsSub">pre-flight firewall active</div>
+    </div>
+  </section>
+
+  <section class="xray-grid">
+    <div class="card">
+      <div class="section-title">
+        <span>Context Bloat X-Ray (Sent Tokens)</span>
+        <span class="sub" id="xrayTotal">0 tokens</span>
+      </div>
+      <div class="bar" id="xrayBar"></div>
+      <div class="legend" id="xrayLegend"></div>
+    </div>
+    <div class="card">
+      <div class="section-title">
+        <span>Top Reducers</span>
+        <span class="sub">deterministic passes</span>
+      </div>
+      <div class="reducers-list" id="reducersList">
+        <div class="sub">No reductions recorded yet.</div>
+      </div>
+    </div>
+  </section>
+
+  <section class="main-grid">
+    <div class="card">
+      <div class="section-title">
+        <span>Turn Waterfall</span>
+        <span class="sub">click a row to inspect diffs</span>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Time</th>
+              <th>Model</th>
+              <th>In → Out</th>
+              <th>Cut</th>
+              <th>Saved</th>
+              <th>Flags</th>
+            </tr>
+          </thead>
+          <tbody id="turnsBody"></tbody>
+        </table>
+        <div class="empty" id="emptyState">
+          Waiting for traffic. Point Claude Code / OpenAI SDK at this proxy:<br><br>
+          <code>export ANTHROPIC_BASE_URL=<span id="originHint"></span></code>
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="section-title">
+        <span>Turn Inspector</span>
+        <span class="sub" id="inspMeta">none selected</span>
+      </div>
+      <div id="inspBody" class="sub">Select a turn on the left to inspect per-block diffs, reducer hits, and redacted credentials.</div>
+    </div>
+  </section>
+</div>
+<div class="toast" id="toast"></div>
+
+<script>
+const state = { config: {}, stats: {}, events: [], selectedId: null };
+
+const fmtNum = (n) => Number(n || 0).toLocaleString();
+const fmtUSD = (n) => "$" + Number(n || 0).toFixed(4);
+const esc = (s) => String(s || "").replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+function toast(msg) {
+  const el = document.getElementById("toast");
+  el.textContent = msg;
+  el.style.display = "block";
+  clearTimeout(el._t);
+  el._t = setTimeout(() => el.style.display = "none", 2200);
+}
+
+function render() {
+  const { config, stats, events } = state;
+  document.getElementById("originHint").textContent = location.origin;
+
+  document.querySelectorAll("#modeSeg button").forEach(b => {
+    b.classList.toggle("active", b.dataset.mode === config.mode);
+  });
+
+  const rb = document.getElementById("redactBtn");
+  rb.textContent = "Secrets: " + (config.redact_secrets ? "ON" : "OFF");
+  rb.className = "btn " + (config.redact_secrets ? "on" : "warn");
+
+  const mode = config.mode || "safe";
+  const savedTok = mode === "observe" ? (stats.potential_tokens || 0) : (stats.saved_tokens || 0);
+  const pct = stats.orig_tokens > 0 ? (savedTok * 100 / stats.orig_tokens) : 0;
+
+  document.getElementById("kSavedTok").textContent = fmtNum(savedTok) + (mode === "observe" ? " (dry)" : "");
+  document.getElementById("kSavedSub").textContent = `${pct.toFixed(1)}% of ${fmtNum(stats.orig_tokens)} input tokens`;
+  document.getElementById("kSavedUSD").textContent = fmtUSD(stats.saved_usd);
+  document.getElementById("kSpentUSD").textContent = `spent ${fmtUSD(stats.spent_usd)} upstream`;
+  document.getElementById("kCacheTok").textContent = fmtNum(stats.cache_read_tokens);
+  document.getElementById("kReqCount").textContent = `${fmtNum(stats.requests)} requests proxied`;
+
+  const secEl = document.getElementById("kSecrets");
+  secEl.textContent = fmtNum(stats.secrets_blocked);
+  secEl.className = "v " + ((stats.secrets_blocked || 0) > 0 ? "red" : "");
+  document.getElementById("kSecretsSub").textContent = config.redact_secrets ? "pre-flight firewall active" : "firewall paused";
+
+  renderXray(stats.breakdown || {});
+  renderReducers(stats.reducer_totals || []);
+  renderTable(events || []);
+}
+
+function renderXray(b) {
+  const parts = [
+    { key: "system_tokens", label: "System", color: "#58a6ff" },
+    { key: "tools_tokens", label: "Tools/MCP", color: "#b392f0" },
+    { key: "tool_output_tokens", label: "Tool Logs", color: "#f2b749" },
+    { key: "chat_tokens", label: "Chat", color: "#3dd68c" },
+  ];
+  const total = parts.reduce((acc, p) => acc + (b[p.key] || 0), 0);
+  document.getElementById("xrayTotal").textContent = fmtNum(total) + " tokens";
+  const bar = document.getElementById("xrayBar");
+  const leg = document.getElementById("xrayLegend");
+
+  if (total === 0) {
+    bar.innerHTML = "";
+    leg.innerHTML = "<span>Waiting for request breakdown...</span>";
+    return;
+  }
+
+  bar.innerHTML = parts.map(p => {
+    const w = ((b[p.key] || 0) * 100 / total).toFixed(2);
+    return `<div style="width:${w}%;background:${p.color}" title="${p.label}: ${fmtNum(b[p.key])} tok"></div>`;
+  }).join("");
+
+  leg.innerHTML = parts.map(p => {
+    const v = b[p.key] || 0;
+    const pct = (v * 100 / total).toFixed(1);
+    return `<span><span class="dot" style="background:${p.color}"></span>${p.label} ${pct}% (${fmtNum(v)})</span>`;
+  }).join("");
+}
+
+function renderReducers(list) {
+  const el = document.getElementById("reducersList");
+  if (!list.length) {
+    el.innerHTML = '<div class="sub">No reductions recorded yet.</div>';
+    return;
+  }
+  el.innerHTML = list.slice(0, 6).map(r => `
+    <div class="red-row">
+      <span class="pill">${esc(r.name)}</span>
+      <span>-${fmtNum(r.saved_tokens)} tok (${r.hits}x)</span>
+    </div>
+  `).join("");
+}
+
+function renderTable(events) {
+  const body = document.getElementById("turnsBody");
+  const empty = document.getElementById("emptyState");
+  if (!events.length) {
+    body.innerHTML = "";
+    empty.style.display = "block";
+    return;
+  }
+  empty.style.display = "none";
+
+  body.innerHTML = events.map(ev => {
+    const t = new Date(ev.timestamp).toLocaleTimeString([], { hour12: false });
+    const cutTok = ev.mode === "observe" ? ev.potential_tokens : ev.saved_tokens;
+    const cutPct = ev.orig_tokens > 0 ? (cutTok * 100 / ev.orig_tokens).toFixed(0) : "0";
+    const secCount = (ev.secrets || []).reduce((a, s) => a + s.count, 0);
+    const flags = [];
+    if (secCount > 0) flags.push(`<span class="pill sec">${secCount} secret</span>`);
+    if (ev.cache_read_tokens > 0) flags.push(`<span class="pill ok">cache ${fmtNum(ev.cache_read_tokens)}</span>`);
+    if (ev.status_code >= 400) flags.push(`<span class="pill sec">HTTP ${ev.status_code}</span>`);
+    if (ev.mode === "observe") flags.push(`<span class="pill">dry</span>`);
+
+    return `
+      <tr class="${ev.id === state.selectedId ? "selected" : ""}" data-id="${esc(ev.id)}">
+        <td>${esc(t)}</td>
+        <td>${esc(ev.model || ev.provider)}</td>
+        <td>${fmtNum(ev.orig_tokens)} → ${fmtNum(ev.sent_tokens)}</td>
+        <td class="${cutTok > 0 ? "green" : ""}">-${cutPct}%</td>
+        <td>${fmtUSD(ev.saved_usd)}</td>
+        <td>${flags.join(" ") || '<span class="sub">ok</span>'}</td>
+      </tr>
+    `;
+  }).join("");
+
+  body.querySelectorAll("tr").forEach(tr => {
+    tr.addEventListener("click", () => loadEvent(tr.dataset.id));
+  });
+}
+
+async function loadEvent(id) {
+  state.selectedId = id;
+  renderTable(state.events);
+  const resp = await fetch("/_api/events/" + encodeURIComponent(id));
+  if (!resp.ok) return;
+  const ev = await resp.json();
+  document.getElementById("inspMeta").textContent = `${ev.provider} ${ev.endpoint} · ${ev.duration_ms}ms`;
+
+  const secHTML = (ev.secrets || []).length
+    ? `<div style="margin-bottom:10px">${ev.secrets.map(s => `<span class="pill sec">${esc(s.kind)} x${s.count}: ${esc(s.masked)}</span>`).join(" ")}</div>`
+    : "";
+
+  const redHTML = (ev.reducers || []).length
+    ? `<div style="margin-bottom:10px">${ev.reducers.map(r => `<span class="pill ok">${esc(r.name)} -${fmtNum(r.saved_tokens)}t</span>`).join(" ")}</div>`
+    : "";
+
+  const diffsHTML = (ev.diffs || []).length
+    ? ev.diffs.map(d => `
+        <div class="diff-card">
+          <div class="diff-head">
+            <span>${esc(d.label)}</span>
+            <span class="green">${fmtNum(d.before_tokens)} → ${fmtNum(d.after_tokens)} tok (${esc((d.reducers || []).join(", "))})</span>
+          </div>
+          <div class="diff-cols">
+            <div><div class="sub" style="margin-bottom:4px">Before</div><pre>${esc(d.before_sample)}</pre></div>
+            <div><div class="sub" style="margin-bottom:4px">After</div><pre>${esc(d.after_sample)}</pre></div>
+          </div>
+        </div>
+      `).join("")
+    : `<div class="sub">No blocks modified on this turn.</div>`;
+
+  document.getElementById("inspBody").innerHTML = `
+    ${secHTML}${redHTML}
+    <div class="sub" style="margin-bottom:8px">
+      Model: <b>${esc(ev.model || "-")}</b> · Orig: ${fmtNum(ev.orig_tokens)} tok · Sent: ${fmtNum(ev.sent_tokens)} tok ·
+      Upstream Out: ${fmtNum(ev.upstream_out_tokens)} tok · Cache Read: ${fmtNum(ev.cache_read_tokens)} tok
+    </div>
+    ${diffsHTML}
+  `;
+}
+
+async function patchConfig(patch) {
+  const resp = await fetch("/_api/config", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(patch),
+  });
+  if (resp.ok) {
+    state.config = await resp.json();
+    render();
+  }
+}
+
+document.querySelectorAll("#modeSeg button").forEach(btn => {
+  btn.addEventListener("click", () => patchConfig({ mode: btn.dataset.mode }));
+});
+
+document.getElementById("redactBtn").addEventListener("click", () => {
+  patchConfig({ redact_secrets: !state.config.redact_secrets });
+});
+
+document.getElementById("resetBtn").addEventListener("click", async () => {
+  const resp = await fetch("/_api/reset", { method: "POST" });
+  if (resp.ok) {
+    const snap = await resp.json();
+    state.config = snap.config;
+    state.stats = snap.stats;
+    state.events = snap.events;
+    state.selectedId = null;
+    document.getElementById("inspBody").textContent = "Cleared.";
+    render();
+  }
+});
+
+document.getElementById("copyEnvBtn").addEventListener("click", async () => {
+  const txt = `export ANTHROPIC_BASE_URL=${location.origin}\nexport OPENAI_BASE_URL=${location.origin}/v1`;
+  try {
+    await navigator.clipboard.writeText(txt);
+    toast("Copied env exports");
+  } catch {
+    toast(txt);
+  }
+});
+
+function connectSSE() {
+  const es = new EventSource("/_api/stream");
+  es.addEventListener("open", () => {
+    document.getElementById("statusLine").innerHTML = '<span class="live-dot"></span>live';
+  });
+  es.addEventListener("snapshot", (e) => {
+    const snap = JSON.parse(e.data);
+    state.config = snap.config;
+    state.stats = snap.stats;
+    state.events = snap.events || [];
+    render();
+    if (state.events.length && !state.selectedId) {
+      loadEvent(state.events[0].id);
+    }
+  });
+  es.addEventListener("turn", (e) => {
+    const msg = JSON.parse(e.data);
+    state.stats = msg.stats;
+    state.events.unshift(msg.event);
+    if (state.events.length > 200) state.events.length = 200;
+    render();
+    if (!state.selectedId) {
+      loadEvent(msg.event.id);
+    }
+  });
+  es.addEventListener("error", () => {
+    document.getElementById("statusLine").textContent = "reconnecting...";
+  });
+}
+
+async function loadInitial() {
+  try {
+    const resp = await fetch("/_api/stats");
+    if (resp.ok) {
+      const snap = await resp.json();
+      state.config = snap.config;
+      state.stats = snap.stats;
+      state.events = snap.events || [];
+      document.getElementById("statusLine").innerHTML = '<span class="live-dot"></span>live';
+      render();
+      if (state.events.length && !state.selectedId) {
+        loadEvent(state.events[0].id);
+      }
+    }
+  } catch {}
+}
+
+window.addEventListener("load", () => {
+  loadInitial().then(() => setTimeout(connectSSE, 50));
+});
+</script>
+</body>
+</html>

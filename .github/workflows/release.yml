@@ -1,0 +1,60 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.24"
+
+      - name: Run tests
+        run: go test -race -count=1 ./...
+
+      - name: Build release archives
+        env:
+          VERSION: ${{ github.ref_name }}
+        run: |
+          mkdir -p dist
+          VER="${VERSION#v}"
+          targets=(
+            "linux/amd64"
+            "linux/arm64"
+            "darwin/amd64"
+            "darwin/arm64"
+            "windows/amd64"
+          )
+          for t in "${targets[@]}"; do
+            GOOS="${t%/*}"
+            GOARCH="${t#*/}"
+            ext=""
+            if [ "$GOOS" = "windows" ]; then ext=".exe"; fi
+            out="wiretrim_${VER}_${GOOS}_${GOARCH}"
+            mkdir -p "dist/$out"
+            CGO_ENABLED=0 GOOS="$GOOS" GOARCH="$GOARCH" \
+              go build -trimpath -ldflags "-s -w -X main.version=$VER" \
+              -o "dist/$out/wiretrim$ext" ./cmd/wiretrim
+            cp README.md "dist/$out/"
+            if [ "$GOOS" = "windows" ]; then
+              (cd dist && zip -rq "${out}.zip" "$out")
+            else
+              tar -C dist -czf "dist/${out}.tar.gz" "$out"
+            fi
+            rm -rf "dist/$out"
+          done
+          (cd dist && sha256sum *.tar.gz *.zip > checksums.txt)
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*
+          generate_release_notes: true
